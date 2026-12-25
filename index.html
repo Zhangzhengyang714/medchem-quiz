@@ -301,8 +301,9 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     var learned = all.filter(function (it) { return !!S.ans[it.id]; });
     var seq = [];
     var seenCount = {};
-    function pickReview(extra) {
-      var cands = learned.concat(extra).filter(Boolean);
+    function pickReview() {
+      // 复习只从「之前做过的题」里抽（本轮新学的题不参与复习）
+      var cands = learned.filter(Boolean);
       if (!cands.length) return null;
       var lastIds = seq.slice(-2).map(function (x) { return x.id; });
       var filt = cands.filter(function (it) { return lastIds.indexOf(it.id) < 0; });
@@ -322,7 +323,7 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
       var chunk = freshArr.slice(i, i + 5);
       chunk.forEach(function (it) { seq.push({ id: it.id, role: '新学' }); });
       for (var r = 0; r < 2; r++) {
-        var it2 = pickReview(chunk);
+        var it2 = pickReview();
         if (it2) seq.push({ id: it2.id, role: '复习' });
       }
     }
@@ -544,7 +545,9 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
       card.innerHTML = '<div class="empty"><div class="big">🎉</div>'
         + '<h3>记忆循环完成</h3>'
         + '<p class="roundpct">本轮新学 ' + nNew + ' 题 · 复习 ' + nRev + ' 题 · 正确率 <b>' + pctC + '%</b>（' + okC + ' / ' + doneC + '）</p>'
-        + '<p class="muted">学 5 题、回头复习 2 题，错题优先被抽到复习。</p>'
+        + '<p class="muted">' + (nRev === 0
+            ? '还没有之前做过的题可以复习——先去「全部题库」或选章节做几道，再回来开启记忆循环，就会抽之前做过的题来复习了。'
+            : '每学 5 道新题，就从你之前做过的题里抽 2 道来复习（错题优先）。') + '</p>'
         + '<div class="donebtns">'
         + '<button class="btn primary" data-act="cycleAgain">再来一轮（复习）</button>'
         + '<button class="btn ghost" data-act="toAll">回到全部题库</button>'
