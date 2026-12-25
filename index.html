@@ -206,6 +206,8 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
       S.order = saved.order || 'seq';
       S.idx = saved.idx || 0;
       S.rounds = saved.rounds || {};
+      S.mast = saved.mast || null;
+      S.cycle = saved.cycle || null;
     }
   } catch (e) { /* ignore */ }
 
@@ -342,12 +344,29 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
   function mastScope() {
     return ITEMS.filter(function (it) { return !S.sec || it.sec === S.sec; });
   }
+  function syncMast() {
+    S.mast = { sec: S.sec, queue: MAST.queue.map(function (it) { return it.id; }), state: MAST.state,
+               mastered: MAST.mastered, curAns: MAST.curAns, attempts: MAST.attempts,
+               corrects: MAST.corrects, firstTries: MAST.firstTries, firstOk: MAST.firstOk };
+    save();
+  }
+  function resumeMastery() {
+    var m = S.mast;
+    var q = (m.queue || []).map(function (id) { return ITEM_BY_ID[id]; }).filter(Boolean);
+    MAST = { queue: q, state: m.state || {}, mastered: m.mastered || {}, curAns: m.curAns || null,
+             attempts: m.attempts || 0, corrects: m.corrects || 0, firstTries: m.firstTries || 0, firstOk: m.firstOk || 0 };
+    pool = MAST.queue;
+    if (S.idx >= pool.length) S.idx = Math.max(0, pool.length - 1);
+    sel = new Set(); revealed = false;
+    doneRound = Object.keys(MAST.mastered).length >= mastScope().length && pool.length > 0;
+    renderAll();
+  }
   function startMastery() {
     var q = shuffle(mastScope().slice());
     MAST = { queue: q, state: {}, mastered: {}, curAns: null, attempts: 0, corrects: 0, firstTries: 0, firstOk: 0 };
     pool = MAST.queue;
     S.idx = 0; sel = new Set(); revealed = false; doneRound = false;
-    save(); renderAll();
+    syncMast(); renderAll();
   }
   function mastStreak(id) { return MAST.state[id] ? MAST.state[id].streak : 0; }
   function mastOnAnswer(it, rec) {
@@ -366,14 +385,14 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     }
     MAST.curAns = rec;
     S.ans[it.id] = rec;
-    save(); renderAll();
+    syncMast(); renderAll();
   }
 
   function goNext() {
     if (!pool.length || doneRound) return;
     if (S.mode === 'mastery') {
-      if (S.idx < pool.length - 1) { S.idx++; MAST.curAns = null; sel = new Set(); revealed = false; save(); renderAll(); }
-      else { doneRound = true; renderAll(); }
+      if (S.idx < pool.length - 1) { S.idx++; MAST.curAns = null; sel = new Set(); revealed = false; syncMast(); renderAll(); }
+      else { doneRound = true; MAST.curAns = null; syncMast(); renderAll(); }
       return;
     }
     if (S.idx < pool.length - 1) { S.idx++; sel = new Set(); revealed = false; save(); renderAll(); }
@@ -381,11 +400,22 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
   }
 
   function buildPool(reset) {
-    if (S.mode === 'mastery') { startMastery(); return; }
+    if (S.mode === 'mastery') {
+      if (S.mast && S.mast.queue && S.mast.queue.length && S.mast.sec === S.sec) resumeMastery();
+      else startMastery();
+      return;
+    }
     if (S.mode === 'cycle') {
-      if (reset || !cycleSeq.length) { cycleSeq = buildCycleSeq(); cycleAnswers = {}; }
+      if (S.cycle && S.cycle.seq && S.cycle.seq.length && S.cycle.sec === S.sec) {
+        cycleSeq = S.cycle.seq; cycleAnswers = S.cycle.ans || {};
+      } else {
+        cycleSeq = buildCycleSeq(); cycleAnswers = {}; S.idx = 0;
+        S.cycle = { sec: S.sec, seq: cycleSeq, ans: cycleAnswers };
+      }
       pool = cycleSeq.map(function (c) { return ITEM_BY_ID[c.id]; }).filter(Boolean);
-      S.idx = 0; sel = new Set(); revealed = false; doneRound = false;
+      if (S.idx >= pool.length) S.idx = Math.max(0, pool.length - 1);
+      sel = new Set(); revealed = false;
+      doneRound = Object.keys(cycleAnswers).length >= cycleSeq.length && cycleSeq.length > 0;
       save(); renderAll(); return;
     }
     var arr = ITEMS.filter(function (it) {
@@ -795,15 +825,15 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     } else if (act === 'nextRound') {
       startNextRound(S.sec);
     } else if (act === 'cycleAgain') {
-      buildPool(true);
+      S.cycle = null; S.idx = 0; buildPool(true);
     } else if (act === 'mastAgain') {
-      buildPool(true);
+      S.mast = null; S.idx = 0; buildPool(true);
     } else if (act === 'mastContinue') {
       doneRound = false; MAST.curAns = null; sel = new Set(); revealed = false;
       var found = -1;
       for (var mi = 0; mi < pool.length; mi++) { if (!MAST.mastered[pool[mi].id]) { found = mi; break; } }
       if (found >= 0) S.idx = found;
-      save(); renderAll();
+      syncMast(); renderAll();
     } else if (act === 'review') {
       doneRound = false; S.idx = 0; sel = new Set(); revealed = false; save(); renderAll();
     } else if (act === 'wrongOnly') {
@@ -830,6 +860,7 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
   document.getElementById('resetBtn').addEventListener('click', function () {
     if (!window.confirm('确定清空全部做题记录和收藏吗？此操作不可撤销。')) return;
     S.ans = {}; S.fav = {}; S.idx = 0; doneRound = false;
+    S.mast = null; S.cycle = null;
     save(); buildPool(true);
   });
 
