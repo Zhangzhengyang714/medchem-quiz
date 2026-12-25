@@ -35,6 +35,7 @@ select,.chip{border:1px solid var(--line);border-radius:10px;background:#fff;pad
 .pill.sec{background:#dff3f0;color:#0f766e}
 .pill.role{background:#e0e7ff;color:#4338ca}
 .pill.role.rev{background:#fef3c7;color:#b45309}
+.pill.mast{background:#fde68a;color:#92400e}
 .qid{font-size:12.5px;color:var(--muted)}
 .spacer{flex:1}
 .favbtn{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;font-size:12.5px;color:#64748b;cursor:pointer;font-family:inherit}
@@ -150,6 +151,7 @@ select,.chip{border:1px solid var(--line);border-radius:10px;background:#fff;pad
     <button data-mode="fav">收藏夹</button>
     <button data-mode="undone">未做</button>
     <button data-mode="cycle">🔁 记忆循环（学5复2）</button>
+    <button data-mode="mastery">🎯 三连对掌握（连对3次）</button>
   </div>
 
   <div class="toolbar">
@@ -333,7 +335,53 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     return seq;
   }
 
+  /* ---------- 🎯 三连对掌握（艾宾浩斯式间隔重现）：每道题要「连续答对 3 次」才算过 ---------- */
+  var MAST = { queue: [], state: {}, mastered: {}, curAns: null, attempts: 0, corrects: 0, firstTries: 0, firstOk: 0 };
+  var MAST_GOAL = 3;
+
+  function mastScope() {
+    return ITEMS.filter(function (it) { return !S.sec || it.sec === S.sec; });
+  }
+  function startMastery() {
+    var q = shuffle(mastScope().slice());
+    MAST = { queue: q, state: {}, mastered: {}, curAns: null, attempts: 0, corrects: 0, firstTries: 0, firstOk: 0 };
+    pool = MAST.queue;
+    S.idx = 0; sel = new Set(); revealed = false; doneRound = false;
+    save(); renderAll();
+  }
+  function mastStreak(id) { return MAST.state[id] ? MAST.state[id].streak : 0; }
+  function mastOnAnswer(it, rec) {
+    var st = MAST.state[it.id] || (MAST.state[it.id] = { streak: 0, tries: 0 });
+    st.tries++;
+    if (st.tries === 1) { MAST.firstTries++; if (rec.ok) MAST.firstOk++; }
+    MAST.attempts++;
+    if (rec.ok) { MAST.corrects++; st.streak++; } else { st.streak = 0; }
+    if (st.streak >= MAST_GOAL) {
+      MAST.mastered[it.id] = 1;
+    } else {
+      // 艾宾浩斯式间隔：越熟悉隔得越久；答错就清零、很快再见
+      var gap = st.streak === 0 ? 2 : (st.streak === 1 ? 5 : 10);
+      var at = Math.min(S.idx + 1 + gap, pool.length);
+      pool.splice(at, 0, it);
+    }
+    MAST.curAns = rec;
+    S.ans[it.id] = rec;
+    save(); renderAll();
+  }
+
+  function goNext() {
+    if (!pool.length || doneRound) return;
+    if (S.mode === 'mastery') {
+      if (S.idx < pool.length - 1) { S.idx++; MAST.curAns = null; sel = new Set(); revealed = false; save(); renderAll(); }
+      else { doneRound = true; renderAll(); }
+      return;
+    }
+    if (S.idx < pool.length - 1) { S.idx++; sel = new Set(); revealed = false; save(); renderAll(); }
+    else { doneRound = true; renderAll(); }
+  }
+
   function buildPool(reset) {
+    if (S.mode === 'mastery') { startMastery(); return; }
     if (S.mode === 'cycle') {
       if (reset || !cycleSeq.length) { cycleSeq = buildCycleSeq(); cycleAnswers = {}; }
       pool = cycleSeq.map(function (c) { return ITEM_BY_ID[c.id]; }).filter(Boolean);
@@ -382,6 +430,7 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
 
   function answerOf(it) { return S.ans[it.id]; }
   function viewAnswer(it) {
+    if (S.mode === 'mastery') return MAST.curAns || null;
     if (S.mode === 'cycle') return cycleAnswers[S.idx] || null;
     return S.ans[it.id] || null;
   }
@@ -389,6 +438,7 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
   function submitSingle(it, key) {
     if (viewAnswer(it)) return;
     var rec = { sel: [key], ok: isCorrect(it, [key]) };
+    if (S.mode === 'mastery') { mastOnAnswer(it, rec); return; }
     S.ans[it.id] = rec;
     if (S.mode === 'cycle') cycleAnswers[S.idx] = rec; else afterAnswer(it);
     save(); renderAll();
@@ -397,12 +447,14 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     if (viewAnswer(it) || sel.size === 0) return;
     var keys = Array.from(sel);
     var rec = { sel: keys, ok: isCorrect(it, keys) };
+    if (S.mode === 'mastery') { mastOnAnswer(it, rec); return; }
     S.ans[it.id] = rec;
     if (S.mode === 'cycle') cycleAnswers[S.idx] = rec; else afterAnswer(it);
     save(); renderAll();
   }
   function selfMark(it, ok) {
     var rec = { sel: [], ok: ok };
+    if (S.mode === 'mastery') { mastOnAnswer(it, rec); return; }
     S.ans[it.id] = rec;
     if (S.mode === 'cycle') cycleAnswers[S.idx] = rec; else afterAnswer(it);
     save(); renderAll();
@@ -426,7 +478,8 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     var sb = document.getElementById('orderBtn');
     sb.textContent = S.order === 'shuffle' ? '顺序：随机' : '顺序：按原卷';
     var ri = document.getElementById('roundInfo');
-    if (ri) ri.textContent = S.mode === 'cycle' ? '记忆循环 · 学5复2' : (S.sec ? ('本章 · 第 ' + ensureRound(S.sec).n + ' 次做') : '');
+    if (ri) ri.textContent = S.mode === 'mastery' ? '三连对掌握 · 连对3次'
+      : (S.mode === 'cycle' ? '记忆循环 · 学5复2' : (S.sec ? ('本章 · 第 ' + ensureRound(S.sec).n + ' 次做') : ''));
   }
 
   function renderCard() {
@@ -442,10 +495,12 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     var a = viewAnswer(it);
     var answered = !!a;
     var cycRole = (S.mode === 'cycle' && cycleSeq[S.idx]) ? cycleSeq[S.idx].role : '';
+    var isM = S.mode === 'mastery';
 
     var h = '';
     h += '<div class="qhead">'
       + '<span class="pill sec">' + esc(secName) + '</span>'
+      + (isM ? '<span class="pill mast">🎯 连对 ' + mastStreak(it.id) + '/' + MAST_GOAL + '</span>' : '')
       + (cycRole ? '<span class="pill role' + (cycRole === '复习' ? ' rev' : '') + '">' + (cycRole === '复习' ? '🔁 复习' : '🆕 新学') + '</span>' : '')
       + '<span class="qid">' + esc(it.orig ? (it.tag || '') + (it.tag ? ' · ' : '') + '第 ' + it.orig + ' 题' : '') + '</span>'
       + '<span class="spacer"></span>'
@@ -453,7 +508,9 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
       + (S.fav[it.id] ? '★ 已收藏' : '☆ 收藏') + '</button>'
       + '</div>';
 
-    h += '<div class="progress"><i style="width:' + Math.round((S.idx + 1) / pool.length * 100) + '%"></i></div>';
+    var pctW = isM ? Math.round(Object.keys(MAST.mastered).length / Math.max(1, mastScope().length) * 100)
+      : Math.round((S.idx + 1) / pool.length * 100);
+    h += '<div class="progress"><i style="width:' + pctW + '%"></i></div>';
 
     h += '<div class="stem">' + esc(it.stem) + '</div>';
     if (it.img && IMGS[it.img]) {
@@ -506,6 +563,7 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
           + '<div class="fsmall">正确答案：<b>' + esc(fmtKeys(it.ans)) + '</b>'
           + (it.alt && it.alt.length ? '（也可接受：' + esc(it.alt.join('、')) + '）' : '')
           + (a.ok ? '' : '　你的选择：' + esc(fmtKeys(a.sel)))
+          + (isM ? '　' + (MAST.mastered[it.id] ? '✅ 已掌握（连对 3 次）' : (a.ok ? '连对 ' + mastStreak(it.id) + ' / 3' : '连对清零，稍后再来')) : '')
           + '</div></div>';
         h += '<div class="explain">'
           + '<div class="eh"><span class="eico">📖</span>解析</div>'
@@ -518,8 +576,13 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     }
 
     h += '<div class="nav">'
-      + '<button class="btn ghost" data-act="prev"' + (S.idx === 0 ? ' disabled' : '') + '>← 上一题</button>'
-      + '<span class="counter">' + (S.mode === 'cycle' ? '记忆循环 · ' : (S.sec ? '第 ' + ensureRound(S.sec).n + ' 次做 · ' : '')) + (S.idx + 1) + ' / ' + pool.length + '</span>'
+      + (isM
+          ? '<button class="btn ghost" disabled>← 上一题</button>'
+          : '<button class="btn ghost" data-act="prev"' + (S.idx === 0 ? ' disabled' : '') + '>← 上一题</button>')
+      + '<span class="counter">' + (isM
+          ? ('已掌握 ' + Object.keys(MAST.mastered).length + ' / ' + mastScope().length + ' · 已答 ' + MAST.attempts + ' 次')
+          : ((S.mode === 'cycle' ? '记忆循环 · ' : (S.sec ? '第 ' + ensureRound(S.sec).n + ' 次做 · ' : '')) + (S.idx + 1) + ' / ' + pool.length))
+      + '</span>'
       + '<button class="btn primary" data-act="next">' + (S.idx === pool.length - 1 ? '完成本轮 ✓' : '下一题 →') + '</button>'
       + '</div>';
 
@@ -535,6 +598,20 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
       var a = S.ans[it.id];
       if (a && a.ok) ok++;
     });
+    if (S.mode === 'mastery') {
+      var mt = mastScope().length;
+      var pctM = MAST.attempts ? Math.round(MAST.corrects / MAST.attempts * 100) : 0;
+      card.innerHTML = '<div class="empty"><div class="big">🎓</div>'
+        + '<h3>全部掌握！' + mt + ' 题 · 每道都连对 3 次</h3>'
+        + '<p class="roundpct">共作答 ' + MAST.attempts + ' 次，答对 ' + MAST.corrects + ' 次（' + pctM + '%）</p>'
+        + '<p class="muted">初次正确率 ' + (MAST.firstTries ? Math.round(MAST.firstOk / MAST.firstTries * 100) : 0) + '%（' + MAST.firstOk + ' / ' + MAST.firstTries + '）。'
+        + '规则：答错就把连对清零，必须连续答对 3 次才算掌握。间隔按遗忘曲线拉长——答错 2 题后就再见，第 1 次对隔 5 题，第 2 次对隔 10 题，第 3 次对 → 掌握。</p>'
+        + '<div class="donebtns">'
+        + '<button class="btn primary" data-act="mastAgain">再来一轮（重新开始）</button>'
+        + '<button class="btn ghost" data-act="toAll">回到全部题库</button>'
+        + '</div></div>';
+      return;
+    }
     if (S.mode === 'cycle') {
       var nNew = 0, nRev = 0, okC = 0, doneC = 0;
       cycleSeq.forEach(function (c, i) {
@@ -685,10 +762,10 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
       if (S.fav[cur.id]) delete S.fav[cur.id]; else S.fav[cur.id] = 1;
       save(); renderAll();
     } else if (act === 'prev') {
+      if (S.mode === 'mastery') return;
       if (S.idx > 0) { S.idx--; sel = new Set(); revealed = false; save(); renderAll(); }
     } else if (act === 'next') {
-      if (S.idx < pool.length - 1) { S.idx++; sel = new Set(); revealed = false; save(); renderAll(); }
-      else { doneRound = true; renderAll(); }
+      goNext();
     } else if (act === 'submit') {
       submitMulti(cur);
     } else if (act === 'reveal') {
@@ -707,6 +784,8 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     } else if (act === 'nextRound') {
       startNextRound(S.sec);
     } else if (act === 'cycleAgain') {
+      buildPool(true);
+    } else if (act === 'mastAgain') {
       buildPool(true);
     } else if (act === 'review') {
       doneRound = false; S.idx = 0; sel = new Set(); revealed = false; save(); renderAll();
@@ -746,10 +825,10 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
       if (it.type === 'multi' && !a) { if (sel.size) { submitMulti(it); ev.preventDefault(); } return; }
       if (it.type === 'essay' && !a) return;
       if (!a) return;
-      if (S.idx < pool.length - 1) { S.idx++; sel = new Set(); revealed = false; save(); renderAll(); }
-      else { doneRound = true; renderAll(); }
+      goNext();
       ev.preventDefault();
     } else if (k === 'ArrowLeft') {
+      if (S.mode === 'mastery') return;
       if (S.idx > 0) { S.idx--; sel = new Set(); revealed = false; save(); renderAll(); }
     } else if (!a && (it.type === 'single' || it.type === 'judge' || it.type === 'multi')) {
       var up = k.toUpperCase();
@@ -765,7 +844,7 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
   /* start */
   fillSectionSelect();
   buildPool(true);
-  window.__quiz = { S: S, getPool: function () { return pool; }, roundRows: allRoundRows, renderStats: renderStatsModal, getCycle: function () { return cycleSeq; } };
+  window.__quiz = { S: S, getPool: function () { return pool; }, roundRows: allRoundRows, renderStats: renderStatsModal, getCycle: function () { return cycleSeq; }, getMast: function () { return MAST; } };
 })();
 
 </script>
