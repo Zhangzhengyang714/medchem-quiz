@@ -600,7 +600,18 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
     });
     if (S.mode === 'mastery') {
       var mt = mastScope().length;
+      var mDone = Object.keys(MAST.mastered).length;
       var pctM = MAST.attempts ? Math.round(MAST.corrects / MAST.attempts * 100) : 0;
+      if (mDone < mt) {
+        card.innerHTML = '<div class="empty"><div class="big">⏸</div>'
+          + '<h3>还没全部掌握：' + mDone + ' / ' + mt + ' 题</h3>'
+          + '<p class="muted">还有 ' + (mt - mDone) + ' 题没连对 3 次。点「继续」回到还不熟的题（已掌握的不会再出现）。</p>'
+          + '<div class="donebtns">'
+          + '<button class="btn primary" data-act="mastContinue">继续</button>'
+          + '<button class="btn ghost" data-act="toAll">回到全部题库</button>'
+          + '</div></div>';
+        return;
+      }
       card.innerHTML = '<div class="empty"><div class="big">🎓</div>'
         + '<h3>全部掌握！' + mt + ' 题 · 每道都连对 3 次</h3>'
         + '<p class="roundpct">共作答 ' + MAST.attempts + ' 次，答对 ' + MAST.corrects + ' 次（' + pctM + '%）</p>'
@@ -787,6 +798,12 @@ window.__IMGS__ = {"x_1_3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAA
       buildPool(true);
     } else if (act === 'mastAgain') {
       buildPool(true);
+    } else if (act === 'mastContinue') {
+      doneRound = false; MAST.curAns = null; sel = new Set(); revealed = false;
+      var found = -1;
+      for (var mi = 0; mi < pool.length; mi++) { if (!MAST.mastered[pool[mi].id]) { found = mi; break; } }
+      if (found >= 0) S.idx = found;
+      save(); renderAll();
     } else if (act === 'review') {
       doneRound = false; S.idx = 0; sel = new Set(); revealed = false; save(); renderAll();
     } else if (act === 'wrongOnly') {
